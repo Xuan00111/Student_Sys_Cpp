@@ -1,6 +1,8 @@
 #include "menu.h"
 #include "models.h"
+#include "storage.h"
 
+#include <filesystem>
 #include <iostream>
 
 #ifdef _WIN32
@@ -17,7 +19,19 @@ int main() {
 #endif
 
     school::Database db;
-    school::runMenu(db, std::cin, std::cout);
+    const std::filesystem::path dataDirectory{"."};
+    int exitCode = 1;
+    if (school::loadAll(db, dataDirectory, std::cout)) {
+        school::runMenu(db, dataDirectory, std::cin, std::cout);
+        if (school::saveAll(db, dataDirectory, std::cout)) {
+            std::cout << "退出时已自动保存。\n";
+            exitCode = 0;
+        } else {
+            std::cout << "退出时自动保存失败。\n";
+        }
+    } else {
+        std::cout << "启动加载失败，程序已退出。\n";
+    }
 
 #ifdef _WIN32
     if (changedCodePage) {
@@ -25,5 +39,5 @@ int main() {
         SetConsoleOutputCP(originalCodePage);
     }
 #endif
-    return 0;
+    return exitCode;
 }
