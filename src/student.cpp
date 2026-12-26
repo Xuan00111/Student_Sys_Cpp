@@ -1,5 +1,6 @@
 #include "student.h"
 
+#include <algorithm>
 #include <string_view>
 
 namespace school {
@@ -155,6 +156,41 @@ std::vector<StudentView> searchByName(const Database& db,
     }
 
     return results;
+}
+
+Result removeStudent(Database& db, const Text& id,
+                     bool confirmed) {
+    // 先按学号精确查找学生。
+    auto student = std::find_if(db.students.begin(), db.students.end(),
+        [&id](const Student& item) {
+            return item.id == id;
+        });
+
+    if (student == db.students.end()) {
+        return {Status::Rejected, "学号不存在，无法删除学生"};
+    }
+
+    // 无论是否选课，都必须先确认；未确认时不修改数据库。
+    if (!confirmed) {
+        return {Status::NeedConfirm,
+                "确认删除该学生及其全部选课、成绩记录吗？请输入 y 确认。"};
+    }
+
+    // 保存学号，避免删除记录时引用失效。
+    const Text studentId = student->id;
+
+    // 删除该学生的全部选课记录，包括已录入成绩的记录。
+    // 已选人数由选课记录统计，因此无需修改课程容量。
+    db.enrollments.erase(
+        std::remove_if(db.enrollments.begin(), db.enrollments.end(),
+            [&studentId](const Enrollment& enrollment) {
+                return enrollment.studentId == studentId;
+            }),
+        db.enrollments.end());
+
+    // 最后删除学生档案，其他学生和课程不受影响。
+    db.students.erase(student);
+    return {Status::Ok, "学生及其全部选课记录删除成功"};
 }
 
 } // namespace school
