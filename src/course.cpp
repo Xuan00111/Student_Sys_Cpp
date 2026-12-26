@@ -1,5 +1,6 @@
 #include "course.h"
 
+#include <algorithm>
 #include <string_view>
 
 namespace school {
@@ -56,6 +57,17 @@ Result validateCourseFields(const Text& name, int credits, int capacity) {
     return {Status::Ok, ""};
 }
 
+// 根据选课记录实时统计课程的已选人数。
+int countEnrolled(const Database& db, const Text& id) {
+    int enrolled = 0;
+    for (const auto& enrollment : db.enrollments) {
+        if (enrollment.courseId == id) {
+            ++enrolled;
+        }
+    }
+    return enrolled;
+}
+
 } // namespace
 
 Result addCourse(Database& db, const Course& course) {
@@ -110,23 +122,72 @@ Result addCourse(Database& db, const Course& course) {
     return {Status::Ok, "课程录入成功"};
 }
 
+Result updateCourse(Database& db, const Text& id,
+                    const Text& name, int credits, int capacity) {
+    for (auto& course : db.courses) {
+        if (course.id != id) {
+            continue;
+        }
+
+        const Result validation = validateCourseFields(name, credits, capacity);
+        if (validation.status != Status::Ok) {
+            return validation;
+        }
+
+        // 新容量不能小于当前已选人数，等于已选人数时允许修改。
+        if (capacity < countEnrolled(db, course.id)) {
+            return {Status::Rejected, "课程容量不能小于当前已选人数"};
+        }
+
+        // 所有检查通过后才修改名称、学分和容量。
+        Text newName = name;
+        course.name.swap(newName);
+        course.credits = credits;
+        course.capacity = capacity;
+        return {Status::Ok, "课程信息修改成功"};
+    }
+
+    return {Status::Rejected, "课程号不存在，无法修改课程信息"};
+}
+
 std::optional<CourseView> findCourse(const Database& db, const Text& id) {
     for (const auto& course : db.courses) {
         if (course.id != id) {
             continue;
         }
 
-        // 根据选课记录实时统计当前课程的已选人数。
-        int enrolled = 0;
-        for (const auto& enrollment : db.enrollments) {
-            if (enrollment.courseId == course.id) {
-                ++enrolled;
-            }
-        }
-        return CourseView{course, enrolled};
+        return CourseView{course, countEnrolled(db, course.id)};
     }
 
     return std::nullopt;
+}
+
+Result removeCourse(Database& db, const Text& id) {
+    // 按课程号精确查找待删除课程。
+    auto course = std::find_if(db.courses.begin(), db.courses.end(),
+        [&id](const Course& item) {
+            return item.id == id;
+        });
+
+    if (course == db.courses.end()) {
+        return {Status::Rejected, "课程号不存在，无法删除课程"};
+    }
+
+    // 存在任何选课记录时均禁止删除，与是否录入成绩无关。
+    if (countEnrolled(db, course->id) > 0) {
+        return {Status::Rejected, "课程存在选课记录，请先处理相关选课记录"};
+    }
+
+    // 被其他课程作为先修课程引用时禁止删除。
+    for (const auto& other : db.courses) {
+        if (other.id != course->id && other.prerequisite == course->id) {
+            return {Status::Rejected, "该课程是其他课程的先修课程，无法删除"};
+        }
+    }
+
+    // 所有检查通过后仅删除当前课程，不修改其他数据。
+    db.courses.erase(course);
+    return {Status::Ok, "课程删除成功"};
 }
 
 } // namespace school
