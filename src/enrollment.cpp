@@ -58,4 +58,36 @@ Result enroll(Database& db, const Text& studentId,
     return {Status::Ok, "选课成功"};
 }
 
+Result dropCourse(Database& db, const Text& studentId,
+                  const Text& courseId, bool confirmed) {
+    // 复用学生和课程查询接口，分别检查是否存在。
+    if (!findStudent(db, studentId).has_value()) {
+        return {Status::Rejected, "学号不存在，无法退课"};
+    }
+    if (!findCourse(db, courseId).has_value()) {
+        return {Status::Rejected, "课程号不存在，无法退课"};
+    }
+
+    // 同时匹配学号和课程号，定位需要删除的选课记录。
+    auto record = std::find_if(db.enrollments.begin(), db.enrollments.end(),
+        [&studentId, &courseId](const Enrollment& enrollment) {
+            return enrollment.studentId == studentId &&
+                   enrollment.courseId == courseId;
+        });
+
+    if (record == db.enrollments.end()) {
+        return {Status::Rejected, "该学生尚未选修此课程"};
+    }
+
+    // 已录入成绩（包括0分）时必须确认，未确认不得修改数据。
+    if (record->score.has_value() && !confirmed) {
+        return {Status::NeedConfirm,
+                "该课程已有成绩，退课将同时删除成绩。请输入 y 确认。"};
+    }
+
+    // 仅删除当前选课记录，成绩随记录删除，课程名额自动释放。
+    db.enrollments.erase(record);
+    return {Status::Ok, "退课成功"};
+}
+
 } // namespace school
