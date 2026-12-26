@@ -32,6 +32,49 @@ bool isBlank(std::string_view name) {
     return true;
 }
 
+// 录入和修改共用姓名、学生类型的校验规则。
+Result validateStudentFields(const Text& name, const Text& type) {
+    if (isBlank(name)) {
+        return {Status::Rejected, "姓名不能为空或全部为空白字符"};
+    }
+    if (name.find(',') != Text::npos) {
+        return {Status::Rejected, "姓名不能包含英文逗号"};
+    }
+    if (name.find_first_of("\r\n") != Text::npos ||
+        name.find(u8"\u0085") != Text::npos ||
+        name.find(u8"\u2028") != Text::npos ||
+        name.find(u8"\u2029") != Text::npos) {
+        return {Status::Rejected, "姓名不能包含换行符"};
+    }
+
+    if (type != "本科" && type != "研究生" &&
+        type != "助教") {
+        return {Status::Rejected, "学生类型只能为本科、研究生或助教"};
+    }
+
+    return {Status::Ok, ""};
+}
+
+// 根据选课记录构造学生查询结果，只关联该学生的课程。
+StudentView makeStudentView(const Database& db, const Student& student) {
+    StudentView view{student, {}};
+
+    for (const auto& enrollment : db.enrollments) {
+        if (enrollment.studentId != student.id) {
+            continue;
+        }
+
+        for (const auto& course : db.courses) {
+            if (course.id == enrollment.courseId) {
+                view.courses.push_back(course);
+                break;
+            }
+        }
+    }
+
+    return view;
+}
+
 } // namespace
 
 Result addStudent(Database& db, const Student& student) {
@@ -53,27 +96,65 @@ Result addStudent(Database& db, const Student& student) {
         }
     }
 
-    if (isBlank(student.name)) {
-        return {Status::Rejected, "姓名不能为空或全部为空白字符"};
-    }
-    if (student.name.find(',') != Text::npos) {
-        return {Status::Rejected, "姓名不能包含英文逗号"};
-    }
-    if (student.name.find_first_of("\r\n") != Text::npos ||
-        student.name.find(u8"\u0085") != Text::npos ||
-        student.name.find(u8"\u2028") != Text::npos ||
-        student.name.find(u8"\u2029") != Text::npos) {
-        return {Status::Rejected, "姓名不能包含换行符"};
-    }
-
-    if (student.type != "本科" && student.type != "研究生" &&
-        student.type != "助教") {
-        return {Status::Rejected, "学生类型只能为本科、研究生或助教"};
+    const Result validation = validateStudentFields(student.name, student.type);
+    if (validation.status != Status::Ok) {
+        return validation;
     }
 
     // 所有校验通过后才修改数据库。
     db.students.push_back(student);
     return {Status::Ok, "学生录入成功"};
+}
+
+Result updateStudent(Database& db, const Text& id,
+                     const Text& name, const Text& type) {
+    for (auto& student : db.students) {
+        if (student.id != id) {
+            continue;
+        }
+
+        const Result validation = validateStudentFields(name, type);
+        if (validation.status != Status::Ok) {
+            return validation;
+        }
+
+        // 先保存新值，全部校验通过后再修改姓名和类型。
+        Text newName = name;
+        Text newType = type;
+        student.name.swap(newName);
+        student.type.swap(newType);
+        return {Status::Ok, "学生信息修改成功"};
+    }
+
+    return {Status::Rejected, "学号不存在，无法修改学生信息"};
+}
+
+std::optional<StudentView> findStudent(const Database& db, const Text& id) {
+    for (const auto& student : db.students) {
+        if (student.id == id) {
+            return makeStudentView(db, student);
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::vector<StudentView> searchByName(const Database& db,
+                                      const Text& fragment) {
+    std::vector<StudentView> results;
+
+    if (isBlank(fragment)) {
+        return results;
+    }
+
+    // 姓名包含指定片段即匹配，保留所有符合条件的学生。
+    for (const auto& student : db.students) {
+        if (student.name.find(fragment) != Text::npos) {
+            results.push_back(makeStudentView(db, student));
+        }
+    }
+
+    return results;
 }
 
 } // namespace school
