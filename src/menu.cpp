@@ -8,7 +8,7 @@
 #include "storage.h"
 #include "student.h"
 
-#include <initializer_list>
+#include <vector>
 #include <iterator>
 #include <limits>
 #include <ostream>
@@ -293,10 +293,10 @@ struct MenuAction {
 
 struct Submenu {
     const char* title;
-    std::initializer_list<MenuAction> actions;
+    std::vector<MenuAction> actions;
 };
 
-constexpr Submenu submenus[] = {
+const Submenu submenus[] = {
     {"学生管理", {{"录入学生", addStudentAction}, {"删除学生", removeStudentAction},
                   {"修改学生", updateStudentAction}, {"查询学生", queryStudentAction}}},
     {"课程管理", {{"录入课程", addCourseAction}, {"删除课程", removeCourseAction},
@@ -341,7 +341,7 @@ bool runSubmenu(const Submenu& submenu, MenuContext& menu) {
             return true;
         }
 
-        const MenuAction& action = submenu.actions.begin()[choice - 1];
+        const MenuAction& action = submenu.actions[choice - 1];
         action.handler(menu);
     }
 }
